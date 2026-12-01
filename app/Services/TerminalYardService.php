@@ -5,15 +5,18 @@ namespace App\Services;
 use App\Models\Container;
 use App\Models\Vessel;
 use App\Models\YardPlacement;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class TerminalYardService
 {
-    private const FREE_DAYS = 5;
-    private const TIER1_LIMIT = 10; // days 6-10
-    private const TIER1_RATE = 50.00;
-    private const TIER2_RATE = 100.00; // day 11+
+    /* ---------------- Config (no hardcoded data) ---------------- */
+
+    private function freeDays(): int { return config('terminal.free_days'); }
+    private function tier1Limit(): int { return config('terminal.tier1_limit'); }
+    private function tier1Rate(): float { return config('terminal.tier1_rate'); }
+    private function tier2Rate(): float { return config('terminal.tier2_rate'); }
 
     /* ---------------- Sanitization ---------------- */
 
@@ -34,21 +37,33 @@ class TerminalYardService
 
     /* ---------------- Calculations ---------------- */
 
-    public function calculateDwellDays(Container $container): int
+    /** Days from arrival until $until (release time) or now if still in the yard. */
+    public function calculateDwellDays(Container $container, ?CarbonInterface $until = null): int
     {
-        return max(0, (int) $container->arrival_timestamp->diffInDays(now()));
+        return max(0, (int) $container->arrival_timestamp->diffInDays($until ?? now()));
     }
 
     public function calculateDemurrage(int $dwellDays): float
     {
-        if ($dwellDays <= self::FREE_DAYS) {
+        if ($dwellDays <= $this->freeDays()) {
             return 0.00;
         }
 
-        $tier1Days = min($dwellDays, self::TIER1_LIMIT) - self::FREE_DAYS;
-        $tier2Days = max(0, $dwellDays - self::TIER1_LIMIT);
+        $tier1Days = min($dwellDays, $this->tier1Limit()) - $this->freeDays();
+        $tier2Days = max(0, $dwellDays - $this->tier1Limit());
 
-        return round(($tier1Days * self::TIER1_RATE) + ($tier2Days * self::TIER2_RATE), 2);
+        return round(($tier1Days * $this->tier1Rate()) + ($tier2Days * $this->tier2Rate()), 2);
+    }
+
+    /** Recalculate dwell and demurrage for every container still in the yard. */
+    public function refreshActiveFees(): void
+    {
+        DB::transaction(function () {
+            YardPlacement::with('container')
+                ->whereIn('yard_status', YardPlacement::ACTIVE_STATUSES)
+                ->get()
+                ->each(fn (YardPlacement $p) => $this->refreshFees($p, $p->container));
+        });
     }
 
     /* ---------------- Containers ---------------- */
@@ -95,16 +110,30 @@ class TerminalYardService
                 'arrival_timestamp' => $data['arrival_timestamp'],
             ]);
 
-            // Arrival time may have changed, so refresh the active placement's fees
-            $active = $container->yardPlacements()
-                ->whereIn('yard_status', YardPlacement::ACTIVE_STATUSES)
-                ->first();
+            // Arrival time may have changed, so refresh the fees of all its placements
+            $fresh = $container->fresh();
+            $fresh->yardPlacements->each(fn (YardPlacement $p) => $this->refreshFees($p, $fresh));
 
-            if ($active) {
-                $this->refreshFees($active, $container->fresh());
+            return $fresh;
+        });
+    }
+
+    public function deleteContainer(int|string $id): void
+    {
+        DB::transaction(function () use ($id) {
+            $container = Container::lockForUpdate()->findOrFail($id);
+
+            $hasActive = $container->yardPlacements()
+                ->whereIn('yard_status', YardPlacement::ACTIVE_STATUSES)
+                ->exists();
+
+            if ($hasActive) {
+                throw ValidationException::withMessages([
+                    'container' => 'Release this container from the yard before deleting it.',
+                ]);
             }
 
-            return $container->fresh();
+            $container->delete();
         });
     }
 
@@ -122,7 +151,8 @@ class TerminalYardService
                 $this->assertSlotFree($data['yard_block'], $data['tier_level']);
             }
 
-            $dwell = $this->calculateDwellDays($container);
+            $releasedAt = $this->isReleased($data['yard_status']) ? now() : null;
+            $dwell = $this->calculateDwellDays($container, $releasedAt);
 
             return YardPlacement::create([
                 'container_id' => $container->id,
@@ -131,7 +161,7 @@ class TerminalYardService
                 'yard_status' => $data['yard_status'],
                 'dwell_days' => $dwell,
                 'demurrage_fee' => $this->calculateDemurrage($dwell),
-                'released_at' => $this->isReleased($data['yard_status']) ? now() : null,
+                'released_at' => $releasedAt,
             ]);
         });
     }
@@ -144,6 +174,7 @@ class TerminalYardService
             $placement = YardPlacement::with('container')->lockForUpdate()->findOrFail($id);
 
             if (in_array($data['yard_status'], YardPlacement::ACTIVE_STATUSES)) {
+                $this->assertContainerNotAlreadyPlaced($placement->container_id, $placement->id);
                 $this->assertSlotFree($data['yard_block'], $data['tier_level'], $placement->id);
             }
 
@@ -162,11 +193,18 @@ class TerminalYardService
         });
     }
 
+    public function deletePlacement(int|string $id): void
+    {
+        DB::transaction(function () use ($id) {
+            YardPlacement::lockForUpdate()->findOrFail($id)->delete();
+        });
+    }
+
     /* ---------------- Rule helpers ---------------- */
 
     private function refreshFees(YardPlacement $placement, Container $container): void
     {
-        $dwell = $this->calculateDwellDays($container);
+        $dwell = $this->calculateDwellDays($container, $placement->released_at);
 
         $placement->update([
             'dwell_days' => $dwell,
@@ -176,13 +214,14 @@ class TerminalYardService
 
     private function isReleased(string $status): bool
     {
-        return in_array($status, ['loaded', 'gated_out']);
+        return in_array($status, config('terminal.released_statuses'));
     }
 
-    private function assertContainerNotAlreadyPlaced(int $containerId): void
+    private function assertContainerNotAlreadyPlaced(int $containerId, ?int $ignoreId = null): void
     {
         $exists = YardPlacement::where('container_id', $containerId)
             ->whereIn('yard_status', YardPlacement::ACTIVE_STATUSES)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
             ->exists();
 
         if ($exists) {
@@ -205,5 +244,33 @@ class TerminalYardService
                 'tier_level' => "Block {$block}, tier {$tier} is already occupied.",
             ]);
         }
+    }
+
+    /* ---------------- Customer self-service ---------------- */
+
+    public function createCustomerContainer(string $shippingLine, array $data): Container
+    {
+        return DB::transaction(function () use ($shippingLine, $data) {
+            $container = $this->createContainer($data + ['shipping_line' => $shippingLine]);
+
+            $planned = $data['expected_dwell_days'] ?? null;
+
+            $container->forceFill([
+                'expected_dwell_days' => ($planned === null || $planned === '') ? null : (int) $planned,
+            ])->save();
+
+            return $container;
+        });
+    }
+
+    public function deleteCustomerContainer(?string $shippingLine, int|string $id): void
+    {
+        $owned = Container::whereKey($id)
+            ->whereHas('vessel', fn ($q) => $q->where('shipping_line', $shippingLine))
+            ->exists();
+
+        abort_unless($owned, 403);
+
+        $this->deleteContainer($id);
     }
 }

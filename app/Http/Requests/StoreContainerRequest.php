@@ -20,7 +20,7 @@ class StoreContainerRequest extends FormRequest
             'shipping_line' => ['required', 'string', 'max:100'],
             'cargo_description' => ['nullable', 'string', 'max:255'],
             'gross_weight_tons' => ['required', 'numeric', 'min:0.01', 'max:40'],
-            'arrival_timestamp' => ['required', 'date', 'before_or_equal:now'],
+            'arrival_timestamp' => ['required', 'date'],
         ];
     }
 

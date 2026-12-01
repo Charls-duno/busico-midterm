@@ -6,38 +6,57 @@ use App\Http\Requests\StoreContainerRequest;
 use App\Http\Requests\UpdateContainerRequest;
 use App\Models\Container;
 use App\Services\TerminalYardService;
+use Illuminate\Http\RedirectResponse;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class ContainerController extends Controller
 {
-    public function __construct(private TerminalYardService $service) {}
-
-    public function index()
+    public function __construct(private readonly TerminalYardService $yard)
     {
-        $containers = Container::with(['vessel', 'currentPlacement'])
+    }
+
+    public function index(): Response
+    {
+        $containers = Container::with(['vessel', 'yardPlacements'])
             ->latest('arrival_timestamp')
-            ->paginate(15);
+            ->paginate(config('terminal.per_page'));
 
-        return view('containers.index', compact('containers'));
+        return Inertia::render('containers/index', ['containers' => $containers]);
     }
 
-    public function create()
+    public function create(): Response
     {
-        return view('containers.create');
+        return Inertia::render('containers/create');
     }
 
-    public function store(StoreContainerRequest $request)
+    public function store(StoreContainerRequest $request): RedirectResponse
     {
-        $this->service->createContainer($request->validated());
+        $this->yard->createContainer($request->validated());
 
-        return redirect()->route('containers.index')
+        return redirect()->route('dashboard')
             ->with('success', 'Container registered successfully.');
     }
 
-    public function update(UpdateContainerRequest $request, $id)
+    public function edit(int|string $container): Response
     {
-        $this->service->updateContainer($id, $request->validated());
+        return Inertia::render('containers/edit', [
+            'container' => Container::with('vessel')->findOrFail($container),
+        ]);
+    }
 
-        return redirect()->route('containers.index')
+    public function update(UpdateContainerRequest $request, int|string $id): RedirectResponse
+    {
+        $this->yard->updateContainer($id, $request->validated());
+
+        return redirect()->route('dashboard')
             ->with('success', 'Container updated successfully.');
+    }
+
+    public function destroy(int|string $container): RedirectResponse
+    {
+        $this->yard->deleteContainer($container);
+
+        return back()->with('success', 'Container deleted.');
     }
 }

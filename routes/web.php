@@ -1,23 +1,36 @@
 <?php
 
 use App\Http\Controllers\ContainerController;
-use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\CustomerContainerController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\YardPlacementController;
+use App\Http\Middleware\EnsureRole;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function () {
-    return Inertia::render('welcome');
-})->name('home');
+Route::get('/', fn () => Inertia::render('welcome'))->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('dashboard', [ReportController::class, 'index'])->name('dashboard');
 
-    Route::resource('containers', ContainerController::class)
-        ->only(['index', 'create', 'store', 'update']);
+    Route::middleware(EnsureRole::class.':customer')->prefix('my')->name('my.')->group(function () {
+        Route::get('containers', [CustomerContainerController::class, 'index'])->name('containers.index');
+        Route::post('containers', [CustomerContainerController::class, 'store'])->name('containers.store');
+        Route::delete('containers/{container}', [CustomerContainerController::class, 'destroy'])->name('containers.destroy');
+    });
 
-    Route::resource('yard-placements', YardPlacementController::class)
-        ->only(['index', 'create', 'store', 'update']);
+    Route::middleware(EnsureRole::class.':admin')->group(function () {
+        Route::get('history', [ReportController::class, 'history'])->name('history');
+        Route::get('vessels', [ReportController::class, 'vessels'])->name('vessels');
+
+        Route::resource('containers', ContainerController::class)->except(['show']);
+        Route::resource('placements', YardPlacementController::class)->except(['show']);
+
+        Route::prefix('reports')->name('reports.')->group(function () {
+            Route::get('/occupancy', [ReportController::class, 'occupancy'])->name('occupancy');
+            Route::get('/demurrage', [ReportController::class, 'demurrage'])->name('demurrage');
+        });
+    });
 });
 
 require __DIR__.'/settings.php';
