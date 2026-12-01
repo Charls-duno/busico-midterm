@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { Field, inputClass } from '@/components/Field';
+import Field, { inputClass } from '@/components/Field';
 import { Container } from '@/types/terminal';
 
 export default function ContainerForm({ container }: { container?: Container }) {
