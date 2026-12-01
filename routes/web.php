@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 Route::get('/', fn () => Inertia::render('welcome'))->name('home');
+Route::get('about', fn () => Inertia::render('about'))->name('about');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', [ReportController::class, 'index'])->name('dashboard');
