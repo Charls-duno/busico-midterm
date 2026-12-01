@@ -10,7 +10,6 @@ use Inertia\Inertia;
 
 Route::get('/', fn () => Inertia::render('welcome'))->name('home');
 
-<<<<<<< HEAD
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', [ReportController::class, 'index'])->name('dashboard');
 
@@ -32,15 +31,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/demurrage', [ReportController::class, 'demurrage'])->name('demurrage');
         });
     });
-=======
-Route::middleware(['auth'])->group(function () {
-    Route::get('dashboard', DashboardController::class)->name('dashboard');
-    Route::get('containers/export', [ContainerController::class, 'export'])->name('containers.export');
-    Route::resource('containers', ContainerController::class)->except('show');
-    Route::resource('yard-placements', YardPlacementController::class)->except('show');
-    Route::patch('yard-placements/{yardPlacement}/status', [YardPlacementController::class, 'updateStatus'])
-        ->name('yard-placements.status');
->>>>>>> d51ebba6aeccfc3e392624c3dd51cebdf4b6775a
 });
 
 require __DIR__.'/settings.php';
