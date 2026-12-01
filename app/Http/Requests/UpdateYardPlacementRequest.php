@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\YardPlacement;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -12,21 +13,22 @@ class UpdateYardPlacementRequest extends FormRequest
         return $this->user() !== null;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['yard_block' => strtoupper(trim((string) $this->yard_block))]);
+    }
+
     public function rules(): array
     {
         return [
-            'yard_block' => ['required', 'string', 'regex:/^[A-Za-z][0-9]{1,2}$/'],
+            'yard_block' => ['required', 'regex:/^[A-Z][0-9]{1,2}$/'],
             'tier_level' => ['required', 'integer', 'between:1,5'],
-            'yard_status' => ['required', Rule::in(['in_yard', 'on_hold', 'loaded', 'gated_out'])],
+            'yard_status' => ['required', Rule::in(YardPlacement::STATUSES)],
         ];
     }
 
     public function messages(): array
     {
-        return [
-            'yard_block.regex' => 'Yard block must look like A1, B12, etc.',
-            'tier_level.between' => 'Tier level must be between 1 and 5.',
-            'yard_status.in' => 'Status must be in_yard, on_hold, loaded or gated_out.',
-        ];
+        return (new StoreYardPlacementRequest)->messages();
     }
 }

@@ -10,8 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Container extends Model
 {
     protected $fillable = [
-        'container_number',
+        'container_id',
         'iso_code',
+        'shipping_line_id',
         'vessel_id',
         'cargo_description',
         'gross_weight_tons',
@@ -22,6 +23,11 @@ class Container extends Model
         'gross_weight_tons' => 'decimal:2',
         'arrival_timestamp' => 'datetime',
     ];
+
+    public function shippingLine(): BelongsTo
+    {
+        return $this->belongsTo(ShippingLine::class);
+    }
 
     public function vessel(): BelongsTo
     {
@@ -35,8 +41,11 @@ class Container extends Model
 
     public function currentPlacement(): HasOne
     {
-        return $this->hasOne(YardPlacement::class)
-            ->whereIn('yard_status', ['in_yard', 'on_hold'])
-            ->latestOfMany();
+        return $this->hasOne(YardPlacement::class)->latestOfMany();
+    }
+
+     public function movements(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ContainerMovement::class);
     }
 }

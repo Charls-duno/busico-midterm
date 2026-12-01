@@ -2,26 +2,30 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Container;
-use App\Models\YardPlacement;
+use App\Models\ShippingLine;
+use App\Models\Vessel;
+use App\Services\TerminalYardService;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 
 class DashboardController extends Controller
 {
-    public function __invoke()
+    public function __invoke(Request $request, TerminalYardService $service)
     {
-        $placements = YardPlacement::with('container.vessel')
-            ->latest()
-            ->paginate(10);
+        $filters = $service->normalizeFilters($request->only(['search', 'status', 'block']));
+
+        $containers = $service->containerQuery($filters)
+            ->paginate(5)
+            ->withQueryString()
+            ->through(fn ($c) => $service->dashboardRow($c));
 
         return Inertia::render('dashboard', [
-            'stats' => [
-                'containers' => Container::count(),
-                'in_yard' => YardPlacement::where('yard_status', 'in_yard')->count(),
-                'on_hold' => YardPlacement::where('yard_status', 'on_hold')->count(),
-                'demurrage' => (float) YardPlacement::sum('demurrage_fee'),
-            ],
-            'placements' => $placements,
+            'stats' => $service->dashboardStats(),
+            'containers' => $containers,
+            'history' => $service->recentMovements(10),
+            'filters' => (object) array_filter($filters),
+            'shippingLines' => ShippingLine::orderBy('name')->pluck('name'),
+            'vessels' => Vessel::orderBy('name')->pluck('name'),
         ]);
     }
 }
