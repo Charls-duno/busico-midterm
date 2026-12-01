@@ -18,3 +18,5 @@ export default function Field({ label, error, children }: FieldProps) {
         </label>
     );
 }
+
+export { Field };
