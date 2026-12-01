@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import Field, { inputClass } from '@/components/field';
+import Field, { inputClass } from '@/components/Field';
 import { YardPlacement } from '@/types/terminal';
 
 interface Props {

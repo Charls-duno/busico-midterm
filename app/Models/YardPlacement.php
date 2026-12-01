@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class YardPlacement extends Model
 {
-    public const STATUSES = ['in_yard', 'on_hold', 'departed'];
+    public const ACTIVE_STATUSES = ['in_yard', 'on_hold'];
+    public const STATUSES = ['in_yard', 'on_hold', 'loaded', 'gated_out'];
 
     protected $fillable = [
         'container_id',
@@ -17,6 +18,7 @@ class YardPlacement extends Model
         'demurrage_fee',
         'yard_status',
         'placed_at',
+        'released_at',
     ];
 
     protected $casts = [
@@ -24,6 +26,7 @@ class YardPlacement extends Model
         'dwell_days' => 'integer',
         'demurrage_fee' => 'decimal:2',
         'placed_at' => 'datetime',
+        'released_at' => 'datetime',
     ];
 
     public function container(): BelongsTo

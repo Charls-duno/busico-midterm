@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Vessel extends Model
 {
-    protected $fillable = ['name'];
+    protected $fillable = ['vessel_name', 'shipping_line'];
 
     public function containers(): HasMany
     {

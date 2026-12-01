@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Container extends Model
 {
     protected $fillable = [
-        'container_id',
+        'container_number',
         'iso_code',
         'shipping_line_id',
         'vessel_id',
